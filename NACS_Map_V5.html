@@ -171,6 +171,9 @@ output small{color:#c7dafa}
 dialog .tools button{padding:0 2px;font-size:14px}
 .livebtns{display:flex;gap:8px}
 #livemsg{font-weight:600}
+#sctest{border:1px dashed var(--sub);border-radius:12px;padding:12px;margin-bottom:10px;font-size:15px}
+#sctest b{display:block}
+#sctest button{height:44px;padding:0 14px;margin-top:8px;border:0;border-radius:10px;background:var(--soft);font-weight:600}
 #info{max-height:88%;overflow-y:auto}
 #layer{position:absolute;z-index:1;top:50px;right:10px;font-size:12px;background:var(--bg);border-radius:12px;padding:9px 12px;box-shadow:0 2px 8px #25385725}
 #wrap{container-type:size}
@@ -454,10 +457,10 @@ function open(id,move){
   <div class="nav"><a href="tmap://route?goalname=${n}&goalx=${s.lng}&goaly=${s.lat}">티맵</a><a href="https://map.kakao.com/link/to/${n},${s.lat},${s.lng}" target="_blank" rel="noopener">카카오맵</a><a href="nmap://route/car?dlat=${s.lat}&dlng=${s.lng}&dname=${n}&appname=nacs.map">네이버</a><button id="share">공유</button></div>
   <button class="estimate" id="estimate">충전 시간 · 요금 계산하기 →</button>
   <dl>${row('규모',(s.sc?s.total:s.ch.length)?(s.sc?s.total:s.ch.length)+'기'+(s.maxKw?', 최대 '+s.maxKw+'kW':''):'')}${row('위치',s.loc)}${row('이용시간',s.useTime)}${row('주차',s.parkingFree==='Y'?'무료':s.parkingFree==='N'?'유료':'')}${row('이용제한',s.limit)}${row('안내',s.note)}${row('문의',s.call)}</dl>
-  ${s.sc?'<small>수퍼차저 빈자리는 공개 데이터가 없어요. 테슬라 앱이나 차량 화면에서 확인하세요.</small>':(!s.ok?'<p>이전 기록입니다. 현재 빈자리는 확인이 필요해요.</p>':liveOn(s)?'<p>환경부에서 방금 확인한 상태예요.</p>':'')+s.ch.map(c=>`<div class="ch"><span>${esc(c.id)}번 · ${esc(c.kw)}kW</span><span><span class="${s.ok&&+c.stat===2?'ok':''}">${s.ok?'':'이전 · '}${STAT[+c.stat]||'상태 미확인'}</span> <small>${when(String(c.upd||''))}</small></span></div>`).join('')}`;
+  ${s.sc?'<div id="sctest"></div><small>정확한 빈자리는 테슬라 앱이나 차량 화면에서 확인하세요.</small>':(!s.ok?'<p>이전 기록입니다. 현재 빈자리는 확인이 필요해요.</p>':liveOn(s)?'<p>환경부에서 방금 확인한 상태예요.</p>':'')+s.ch.map(c=>`<div class="ch"><span>${esc(c.id)}번 · ${esc(c.kw)}kW</span><span><span class="${s.ok&&+c.stat===2?'ok':''}">${s.ok?'':'이전 · '}${STAT[+c.stat]||'상태 미확인'}</span> <small>${when(String(c.upd||''))}</small></span></div>`).join('')}`;
   if(!move&&old!==id){map.invalidateSize();const h=map.getSize(),q=map.latLngToContainerPoint([s.lat,s.lng]),m=Math.min(60,h.y*.35);if(q.y<m||q.y>h.y-m||q.x<30||q.x>h.x-30)map.panTo([s.lat,s.lng])}
   paint();$('listbox').hidden=true;$('detail').hidden=false;$('panel').scrollTop=0;
-  $('back').onclick=close;askSoon(50);
+  $('back').onclick=close;askSoon(50);if(s.sc)scTest(s);
   $('save').onclick=()=>{toggleStar(id);$('save').innerHTML=star(id);if(on('fav')&&!stars.has(id)){close();filter()}};
   $('estimate').onclick=()=>calculator(s);
   $('share').onclick=async()=>{const url=`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}`;
@@ -470,8 +473,8 @@ try{if(history.state?.detail)history.replaceState(null,'')}catch{}
 addEventListener('popstate',()=>{if(sel)close()});
 
 function liveCount(add){const d=new Date(Date.now()+9*36e5).toISOString().slice(0,10),v=store.get('nacs-live-n'),n=(v?.d===d?v.n:0)+(add||0);if(add)store.set('nacs-live-n',{d,n});return n}
-async function liveOne(s){
-  const id=s.id.slice(1),q=new URLSearchParams({serviceKey:liveKey,pageNo:1,numOfRows:100,dataType:'JSON',statId:id});
+async function liveGet(id){
+  const q=new URLSearchParams({serviceKey:liveKey,pageNo:1,numOfRows:100,dataType:'JSON',statId:id});
   liveCount(1);
   const a=new AbortController(),t=setTimeout(()=>a.abort(),12000);let text;
   try{text=await(await fetch(LIVE_API+'?'+q,{signal:a.signal,referrerPolicy:'no-referrer'})).text()}catch{throw Error('net')}finally{clearTimeout(t)}
@@ -483,9 +486,31 @@ async function liveOne(s){
   let items=(d.items??d.response?.body?.items)?.item??[];if(!Array.isArray(items))items=[items];
   const mine=items.filter(i=>String(i.statId)===id&&i.delYn!=='Y');
   if(!mine.length)throw Error(items.length?'filter':'none');
+  return mine;
+}
+async function liveOne(s){
+  const mine=await liveGet(s.id.slice(1));
   const m=new Map(mine.map(i=>[String(i.chgerId),{stat:String(i.stat),upd:String(i.statUpdDt||'')}]));
   if(!s.ch.every(c=>m.has(c.id)))throw Error('none');
   live.set(s.id,{t:Date.now(),m});
+}
+// 수퍼차저 시험: 환경부 기록을 상세 화면에만 참고용으로 보여주고 지도와 필터에는 쓰지 않습니다.
+const scSeen=new Map();
+async function scTest(s,again){
+  const draw=h=>{if(sel===s.id&&$('sctest')){$('sctest').innerHTML='<b>환경부 기록 (시험 중)</b>'+h;if($('scagain'))$('scagain').onclick=()=>scTest(s,true)}};
+  const id=s.id.slice(1),btn='<br><button id="scagain">다시 확인</button>';
+  if(!/^TE/.test(id)){draw('이 수퍼차저는 환경부 등록 번호가 없어 시험할 수 없어요.');return}
+  if(!liveKey){draw('인증키를 넣으면 시험할 수 있어요. 목록 위의 시각 ⓘ를 눌러 주세요.');return}
+  const old=scSeen.get(s.id);
+  if(old&&(!again||Date.now()-old.t<15000)&&Date.now()-old.t<5*60000){draw(old.h+btn);return}
+  if(liveCount()>=LIVE_MAX){draw('오늘 조회 한도를 다 썼어요.');return}
+  draw('확인하는 중…');
+  try{
+    const a=await liveGet(id),n=k=>a.filter(i=>+i.stat===k).length,free=n(2),used=n(3),etc=a.length-free-used;
+    const ups=a.map(i=>String(i.statUpdDt||'')).filter(t=>/^\d{14}$/.test(t)).sort(),last=ups.at(-1);
+    const h='충전 가능 '+free+' · 충전 중 '+used+(etc?' · 미확인/기타 '+etc:'')+' (총 '+a.length+'기)<br>마지막 상태 변경 '+(last?when(last):'기록 없음')+'<br>확인 시각 '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false})+'<br>'+(etc===a.length?'실제 상태를 보내지 않는 곳 같아요.':'테슬라 앱의 빈자리 수와 비교해 보세요.');
+    scSeen.set(s.id,{t:Date.now(),h});draw(h+btn);
+  }catch(e){draw(esc(LIVE_MSG[e.message]||LIVE_MSG.bad).replace('시험한 충전소의 상태를','환경부에서 이 수퍼차저를')+btn)}
 }
 const LIVE_MSG={net:'환경부 서버에서 답을 받지 못했어요. 인증키가 맞는지 확인해 주세요. 방금 발급받았다면 반영될 때까지 시간이 걸릴 수 있어요.',key:'인증키가 아직 등록되지 않았거나 잘못됐어요. 방금 발급받았다면 나중에 다시 시험해 주세요.',limit:'오늘 조회 한도를 다 썼어요. 내일 다시 확인해요.',bad:'환경부 서버가 오류를 보냈어요. 잠시 후 다시 시험해 주세요.',filter:'이 서버는 충전소별 조회를 지원하지 않는 것 같아요. 이 문구를 알려 주세요.',none:'시험한 충전소의 상태를 찾지 못했어요. 이 문구를 알려 주세요.'};
 function liveUi(msg){$('livedel').hidden=!liveKey;$('livemsg').textContent=msg??(liveKey?'인증키가 이 휴대폰에 저장돼 있어요. 오늘 조회 '+liveCount()+'회':'인증키를 넣으면 보고 있는 충전소의 빈자리를 환경부에서 바로 확인해요.')}
