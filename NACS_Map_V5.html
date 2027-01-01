@@ -188,7 +188,7 @@ dialog .tools button{padding:0 2px;font-size:14px}
 <p>5분마다 원본을 확인합니다. 원본 갱신 간격은 더 길 수 있습니다. 연결이 끊겨도 30분까지는 마지막 자료를 그대로 보여줍니다. 생성 후 10분까지는 최신, 30분까지는 지연으로 표시합니다.</p>
 <p>‘지금 가능’은 최근 30분 내 생성된 자료에서 조건에 맞는 충전기가 비어 있던 곳만 표시합니다. 개별 상태 변경 시각은 상세 화면에서 확인하세요.</p>
 <p>빨간 사각형은 수퍼차저 총 기수, 초록 원은 NACS 가능 기수/조건에 맞는 기수입니다. 회색의 ‘–’는 상태 미확인입니다.</p>
-<small>기본 지도는 Natural Earth 해안선과 주요 도로, 통계청 2013년 시군구 경계(southkorea-maps)를 단순화했습니다. 인터넷에 연결된 상태에서 확대하면 OpenFreeMap 상세 지도로 바뀝니다. 더 자세한 도로는 지도 왼쪽 위의 카카오맵 링크에서 확인하세요. 충전소를 선택하면 해당 위치로 연결됩니다.</small><br><a href="https://github.com/noblenook/nacs-map" target="_blank" rel="noopener">데이터 출처 · noblenook/nacs-map ↗</a></dialog>
+<small>기본 지도는 Natural Earth 해안선과 주요 도로, 통계청 2013년 시군구 경계(southkorea-maps)를 단순화했습니다. 인터넷에 연결된 상태에서 확대하면 상세 지도로 바뀝니다. 더 자세한 도로는 지도 왼쪽 위의 카카오맵 링크에서 확인하세요. 충전소를 선택하면 해당 위치로 연결됩니다.</small><br><a href="https://github.com/noblenook/nacs-map" target="_blank" rel="noopener">데이터 출처 · noblenook/nacs-map ↗</a></dialog>
 <dialog id="where"><button class="x" aria-label="닫기">×</button><h2>내 위치를 쓸 수 없어요</h2><p id="why"></p>
 <p><small>지금 지도 가운데를 내 위치로 정하면, 그곳에서 가까운 순서로 거리를 보여드려요. 먼저 창을 닫고 지도를 옮겨도 돼요.</small></p>
 <button class="primary" id="pinhere">지도 가운데를 내 위치로 정하기</button></dialog>
@@ -294,7 +294,7 @@ layer('MultiLineString',roads,{color:'#efbc78',weight:1.5});
 const words=L.layerGroup().addTo(map);
 // 상세 지도(OpenFreeMap): 온라인에서 확대했을 때만 불러오고, 실패하면 내장 지도를 그대로 씁니다.
 map.createPane('street').style.zIndex='165';
-const STREET_ZOOM=10,CREDIT='<a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const STREET_ZOOM=10,HTTPS=location.protocol==='https:',CREDIT=HTTPS?'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>':'<a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 let wantStreet=store.get('nacs-street')!==false,street='off',credited=false;
 function streetOn(){return wantStreet&&street==='ready'&&navigator.onLine&&map.getZoom()>=STREET_ZOOM}
 function script(u){return new Promise((ok,no)=>{const e=document.createElement('script');e.src=u;e.onload=ok;e.onerror=()=>{e.remove();no(Error(u))};document.head.append(e)})}
@@ -302,6 +302,12 @@ async function loadStreet(tell){
   if(street==='loading'||street==='ready')return;
   street='loading';showStreet();let v;
   try{
+   if(HTTPS){
+    // 웹 주소로 열면 그림 타일이라 WebGL 없이도 나오는 OpenStreetMap을 씁니다.
+    v=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{pane:'street',minZoom:STREET_ZOOM,maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin'});
+    await new Promise((ok,no)=>{let bad=0;const t=setTimeout(()=>no(Error('timeout')),20000);
+      v.once('tileload',()=>{clearTimeout(t);ok()});v.on('tileerror',()=>{if(++bad===4){clearTimeout(t);no(Error('tiles'))}});v.addTo(map)});
+   }else{
     const probe=await fetch('https://tiles.openfreemap.org/styles/liberty',{signal:AbortSignal.timeout?.(10000)});if(!probe.ok)throw Error('style');
     if(!window.maplibregl){const c=document.createElement('link');c.rel='stylesheet';c.href='https://unpkg.com/maplibre-gl@5.0.1/dist/maplibre-gl.css';document.head.append(c);await script('https://unpkg.com/maplibre-gl@5.0.1/dist/maplibre-gl.js')}
     if(!L.maplibreGL)await script('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js');
@@ -314,6 +320,7 @@ async function loadStreet(tell){
         g.once('idle',()=>{clearTimeout(t);g.queryRenderedFeatures().length?ok():no(Error('empty'))});
       });
     });
+   }
     street='ready';
   }catch{
     if(v)try{map.removeLayer(v)}catch{}
